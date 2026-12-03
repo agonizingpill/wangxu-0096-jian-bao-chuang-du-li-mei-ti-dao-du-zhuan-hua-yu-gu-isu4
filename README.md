@@ -42,4 +42,12 @@ Docker 安装依赖见 `backend/requirements.txt`。使用宿主机已有 Postgr
 
 截点回放要求曝光的 2 小时可点击窗口已经结束，且仅计窗口内点击。CVR 分母只用转化观察窗已结束的点击，订阅早于点击或点击早于曝光会拒绝入库。事件按真实时点回放，候选/对照与 guest/member 分别用 Beta(1,9) 平滑 CTR，Beta(1,4) 平滑 CVR。后验均值分别为 `(clicks+1)/(impressions+10)`、`(on_time_subscriptions+1)/(mature_clicks+5)`。组间比较量是两种读者 CTR×CVR 的等权均值。worker 单条聚合语句读取一致事件快照，并把分子、分母和后验显示在预测中。补发的历史事件会纳入之后新计算的预估，已计算结果保持可追溯。
 
+### 迟到补报与作废重算
+
+- 事件表带有 `received_at` 收妥时间，预估排队时写入 `queued_at` 水位；本次计算只使用该水位之前已收妥的事件，排队后才到的记录不会改动这条预估的旧结果。
+- 新事件经既有 `/brief/events/*` 接口收妥（同键同内容重放不触发），并在同一事务内与该导读位全部 `queued/estimated` 预估的计数做前后对比。只要任一 arm×分群桶的曝光、点击、成熟点击或转化计数发生变化，这些未审核预估立即置为 `voided`（记录 `voided_at`、`void_reason` 与 `replaced_by_id`），并按**原观测截点、同一对文案**创建重算预估（`supersedes_id` 指回旧预估）并入队；重算水位取补报事务时刻，因此结果包含本次补报。
+- 窗外订阅（事件时间落在转化窗之外）照常入库，且不改变任何计数，预估不被作废、审核照常。
+- 补报作废与审核批准通过导读位级咨询锁和预估行锁串行化：有效补报先提交时，旧预估已是 `voided`，批准返回 409 且现用文案不换；批准先提交时换版生效，已审核预估及其 `forecast_segments` 概率与审核依据原样保留，之后到达的补报不作废它。并发锁冲突由写事务整体重试兜底。
+- `GET /brief/forecasts/{id}` 对 `voided` 预估仍返回当时的四组计数与后验，`supersedes_id/replaced_by_id` 可串联整条重算链。协议由 `backend/migrations/040_late_supplements.sql` 落地，`ForecastStatus` 同步增加 `voided`。
+
 默认每组至少 3 次完整曝光和 2 次成熟点击，预测提升且对照仍是现用文案才允许批准。同批演示数据可用相同截点重算复验。状态 `test / featured` 与分群 `guest / member` 出现在 `domain/contracts.py`、`010_placements.sql`、`020_engagement_events.sql` 与模型服务。预测状态在 `030_forecast_decisions.sql` 和 `domain/contracts.py` 同步定义。

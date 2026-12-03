@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends
 
 from core.access import allow
-from core.db import transaction
+from core.db import run_write, transaction
 
 from . import catalog, engagement, exposures, forecasts, review
 from .contracts import Click, Creative, CreativeInput, Detail, Exposure, Forecast, ForecastRequest, Placement, Review, Subscription
@@ -44,20 +44,17 @@ def event_totals(code: str, _principal=Depends(reader)):
 
 @router.post("/events/exposures", status_code=201, response_model=Exposure)
 def exposure(event: Exposure, _principal=Depends(editor)):
-    with transaction() as conn:
-        return exposures.record(conn, event)
+    return run_write(exposures.record, event)
 
 
 @router.post("/events/clicks", status_code=201, response_model=Click)
 def click(event: Click, _principal=Depends(editor)):
-    with transaction() as conn:
-        return engagement.click(conn, event)
+    return run_write(engagement.click, event)
 
 
 @router.post("/events/subscriptions", status_code=201, response_model=Subscription)
 def subscription(event: Subscription, _principal=Depends(editor)):
-    with transaction() as conn:
-        return engagement.subscribe(conn, event)
+    return run_write(engagement.subscribe, event)
 
 
 @router.get("/placements/{code}/forecasts", response_model=list[Forecast])
@@ -80,5 +77,4 @@ def results(row_id: int, _principal=Depends(reader)):
 
 @router.post("/forecasts/{row_id}/review", response_model=Forecast)
 def approve_or_decline(row_id: int, change: Review, principal=Depends(lead)):
-    with transaction() as conn:
-        return review.decide(conn, row_id, change, principal["id"])
+    return run_write(review.decide, row_id, change, principal["id"])

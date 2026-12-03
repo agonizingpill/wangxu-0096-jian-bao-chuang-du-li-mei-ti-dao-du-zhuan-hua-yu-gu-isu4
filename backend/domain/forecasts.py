@@ -61,6 +61,9 @@ def queue(conn, code, change):
 
 def calculate(conn, row_id):
     row = get_forecast(conn, row_id, lock=True)
+    if row["status"] == "voided":
+        # 排队后、执行前被有效补报作废：旧任务无需再算，重算由接替预估的新任务完成。
+        return {"forecast_id": row_id, "status": "voided", "replaced_by_id": row["replaced_by_id"]}
     if row["status"] != "queued":
         raise DomainError(409, "预估已执行")
     results = smooth(mature_counts(conn, row))

@@ -1,9 +1,13 @@
+from core.db import placement_advisory_lock
+
 from .catalog import get_creative, get_placement
 from .event_links import insert_event
 
 
 def record(conn, event):
     get_creative(conn, event.placement_code, event.creative_id)
+    # 与审核换版共用同一把导读位事务咨询锁，保证补报作废与批准不交叉。
+    placement_advisory_lock(conn, event.placement_code)
     return insert_event(conn, "newsletter_exposures", event.model_dump())
 
 

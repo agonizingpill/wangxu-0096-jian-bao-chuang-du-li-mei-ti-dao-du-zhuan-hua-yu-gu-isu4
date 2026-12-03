@@ -19,6 +19,7 @@ class ForecastStatus(StrEnum):
     ESTIMATED = "estimated"
     APPROVED = "approved"
     DECLINED = "declined"
+    VOIDED = "voided"
 
 
 Code = Annotated[str, Field(pattern=r"^[a-z][a-z0-9-]{1,39}$")]
@@ -87,6 +88,11 @@ class Forecast(BaseModel):
     review_note: str | None
     reviewed_by: EntityId | None
     reviewed_at: AwareDatetime | None
+    queued_at: AwareDatetime | None = None
+    voided_at: AwareDatetime | None = None
+    void_reason: str | None = None
+    supersedes_id: EntityId | None = None
+    replaced_by_id: EntityId | None = None
 
 
 class Estimate(BaseModel):
